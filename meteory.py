@@ -6,6 +6,12 @@ import re
 import unicodedata
 import sys
 import time
+from flask import Flask, request, jsonify
+
+# ═══════════════════════════════════════════════════
+# 🚀 INICIAR FLASK SERVIDOR WEB (NUEVO - ARREGLA NOT FOUND)
+# ═══════════════════════════════════════════════════
+app = Flask(__name__)
 
 # ─══════════════════════════════════════════════════════════════─
 # 📂 CONFIGURACIÓN GLOBAL Y CARPETAS SEPARADAS
@@ -14,14 +20,17 @@ CARPETA_CODIGO = os.path.dirname(os.path.abspath(__file__))
 CARPETA_BASE = os.path.join(CARPETA_CODIGO, "base_de_datos")
 ARCHIVO_DATOS = os.path.join(CARPETA_BASE, "conocimiento.json")
 
+# DETECTAR SI ESTAMOS EN SERVIDOR (RENDER) O EN LOCAL
+MODO_SERVIDOR = os.environ.get("RENDER", False) or "PORT" in os.environ
+
 # Cabeceras HTTP: FUERZAN A TODAS LAS WEBS A RESPONDER EN ESPAÑOL
 CABECERAS_ES = {
-    "User-Agent": "MeteoryIA/2.0 (Termux; Android; Python; es-ES)",
+    "User-Agent": "MeteoryIA/2.0 (Servidor 24/7; Python; es-ES)",
     "Accept-Language": "es-ES, es;q=0.9, *;q=0.5",
     "Accept": "application/json, text/plain, */*"
 }
 
-TOTAL_FUENTES = 7  # Usado para el contador animado
+TOTAL_FUENTES = 7
 
 # ─══════════════════════════════════════════════════════════════─
 # 📁 INICIAR SISTEMA: CREA CARPETAS Y ARCHIVOS SI NO EXISTEN
@@ -29,13 +38,12 @@ TOTAL_FUENTES = 7  # Usado para el contador animado
 def iniciar_sistema():
     if not os.path.exists(CARPETA_BASE):
         os.makedirs(CARPETA_BASE)
-        print("✅ Carpeta 'base_de_datos' creada correctamente")
     if not os.path.exists(ARCHIVO_DATOS):
         with open(ARCHIVO_DATOS, "w", encoding="utf-8") as f:
             json.dump({}, f)
-        print("✅ Archivo de conocimiento creado correctamente")
-    print(f"📍 Código y memoria en : {CARPETA_CODIGO}")
-    print(f"📍 Base de datos APARTE: {CARPETA_BASE}")
+
+# EJECUTARLO YA MISMO (FUNCIONA TANTO EN LOCAL COMO EN RENDER)
+iniciar_sistema()
 
 # ─══════════════════════════════════════════════════════════════─
 # 💾 GESTIÓN DE LA BASE DE DATOS LOCAL
@@ -52,7 +60,6 @@ def guardar_en_base(pregunta, respuesta):
         json.dump(datos, f, ensure_ascii=False, indent=2)
 
 def es_respuesta_mala(texto):
-    """Detecta si una respuesta guardada es un error para volver a buscar"""
     patrones_malos = ["no encontré", "no pude", "intenta con", "ups", "error", "sin información", ""]
     return any(p in texto.lower() for p in patrones_malos)
 
@@ -63,7 +70,6 @@ def quitar_tildes(texto):
     return ''.join(c for c in unicodedata.normalize('NFD', texto) if unicodedata.category(c) != 'Mn')
 
 def limpiar_pregunta(texto):
-    """Elimina 'qué es el', 'definición de', etc. para buscar mejor"""
     t = texto.lower().strip()
     patrones = [
         r"^(qué|que|quién|quien|cuál|cual|donde|dónde|cuando|cuándo|por qué|porque) (es|son|fue|era|será|sera|significa|definen|define) (el|la|los|las|un|una|unos|unas) ",
@@ -79,7 +85,7 @@ def limpiar_pregunta(texto):
     return t.strip()
 
 # ─══════════════════════════════════════════════════════════════─
-# 💬 RESPUESTAS PROPIAS DE LA IA (TONO NORMAL + EMOJIS)
+# 💬 RESPUESTAS PROPIAS DE LA IA
 # ─══════════════════════════════════════════════════════════════─
 respuestas_propias = {
     "saludos": [
@@ -102,17 +108,14 @@ def es_respuesta_propia(texto):
     t = texto.lower().strip()
     if not t: return "vacio"
     
-    # Saludos
     for s in ["hola", "buenos dias", "buenos días", "buenas tardes", "buenas noches", "saludos", "que tal", "qué tal", "buenas"]:
         if t == s or t.startswith(s) or s in t.split():
             return "saludos"
     
-    # Despedidas (NUNCA se buscan en internet)
     for d in ["adios", "adiós", "chao", "chau", "hasta luego", "hasta pronto", "nos vemos", "bye", "salir", "exit"]:
         if t == d or t.startswith(d) or d in t.split():
             return "adios"
     
-    # Preguntas personales
     claves = {
         "tu nombre": "nombre", "como te llamas": "nombre", "cómo te llamas": "nombre",
         "quien eres": "que_eres", "quién eres": "que_eres", "que eres": "que_eres", "qué eres": "que_eres",
@@ -125,14 +128,13 @@ def es_respuesta_propia(texto):
     return None
 
 # ─══════════════════════════════════════════════════════════════─
-# ⏳ CONTADOR ANIMADO (REEMPLAZA A LOS MENSAJES DE BÚSQUEDA)
+# ⏳ CONTADOR ANIMADO (SOLO FUNCIONA EN LOCAL - EN SERVIDOR SE DESACTIVA)
 # ─══════════════════════════════════════════════════════════════─
 contador_actual = 0
 def actualizar_contador():
-    """Actualiza la MISMA línea en pantalla con el progreso actual"""
     global contador_actual
+    if MODO_SERVIDOR: return
     contador_actual += 1
-    # \r = vuelve al principio de la línea y SOBRESCRIBE (nueva línea)
     sys.stdout.write(f"\r🔎 Buscando información... [ {contador_actual} / {TOTAL_FUENTES} fuentes procesadas ] ⏳   ")
     sys.stdout.flush()
 
@@ -141,18 +143,14 @@ def reiniciar_contador():
     contador_actual = 0
 
 def finalizar_contador():
-    """Borra la línea del contador para que no se vea en la respuesta final"""
+    if MODO_SERVIDOR: return
     sys.stdout.write("\r" + " " * 70 + "\r")
     sys.stdout.flush()
 
 # ─══════════════════════════════════════════════════════════════─
-# 🌐 MÓDULOS DE BÚSQUEDA EN LAS 7 FUENTES (TODAS EN ESPAÑOL)
+# 🌐 MÓDULOS DE BÚSQUEDA EN LAS 7 FUENTES
 # ─══════════════════════════════════════════════════════════════─
-# Cada función devuelve: (texto_encontrado, nombre_fuente, puntuacion_base)
-# o (None, nombre_fuente, 0) si no encuentra nada
-
 def buscar_wikipedia(consulta):
-    """🔵 1. Wikipedia ESPAÑOL (mejor fuente para definiciones)"""
     actualizar_contador()
     try:
         url = f"https://es.wikipedia.org/w/api.php?action=query&list=search&srsearch={consulta}&format=json&srlimit=2"
@@ -171,13 +169,12 @@ def buscar_wikipedia(consulta):
             texto = info["extract"]
             if "description" in info and info["description"]:
                 texto = f"{info['description'].capitalize()}. {texto}"
-            return (texto, "Wikipedia", 5)  # +5 base = prioridad alta
+            return (texto, "Wikipedia", 5)
         return (None, "Wikipedia", 0)
     except:
         return (None, "Wikipedia", 0)
 
 def buscar_duckduckgo(consulta):
-    """🟢 2. DuckDuckGo FUERZADO A ESPAÑOL"""
     actualizar_contador()
     try:
         url = f"https://api.duckduckgo.com/?q={consulta}&format=json&no_html=1&skip_disambig=1&lang=es_ES&kl=es-ES"
@@ -197,7 +194,6 @@ def buscar_duckduckgo(consulta):
         return (None, "DuckDuckGo", 0)
 
 def buscar_google_books(consulta):
-    """📖 3. Google Books SOLO EN ESPAÑOL"""
     actualizar_contador()
     try:
         url = f"https://www.googleapis.com/books/v1/volumes?q={consulta}&langRestrict=es&maxResults=2&printType=books"
@@ -218,7 +214,6 @@ def buscar_google_books(consulta):
         return (None, "Google Books", 0)
 
 def buscar_gutenberg(consulta):
-    """📕 4. Project Gutenberg LIBROS GRATIS EN ESPAÑOL"""
     actualizar_contador()
     try:
         url = f"https://gutendex.com/books/?search={consulta}&languages=es"
@@ -235,7 +230,6 @@ def buscar_gutenberg(consulta):
         return (None, "Gutenberg", 0)
 
 def buscar_hathitrust(consulta):
-    """📚 5. HathiTrust Biblioteca Digital"""
     actualizar_contador()
     try:
         url = f"https://catalog.hathitrust.org/api/volumes/simple/json/title/{consulta}"
@@ -254,10 +248,9 @@ def buscar_hathitrust(consulta):
         return (None, "HathiTrust", 0)
 
 def buscar_internet_archive(consulta):
-    """📦 6. Internet Archive Archivo Digital Mundial"""
     actualizar_contador()
     try:
-        url = f"https://archive.org/advancedsearch.php?q={consulta}&fl[]=title,fl[]=description,fl[]=year&sort[]=downloads desc&rows=2&output=json"
+        url = f"https://archive.org/advancedsearch.php?q={consulta}&fl[]=title&fl[]=description&fl[]=year&sort[]=downloads desc&rows=2&output=json"
         r = requests.get(url, headers=CABECERAS_ES, timeout=10)
         if r.status_code != 200: return (None, "Internet Archive", 0)
         docs = r.json().get("response", {}).get("docs", [])
@@ -272,7 +265,6 @@ def buscar_internet_archive(consulta):
         return (None, "Internet Archive", 0)
 
 def buscar_loc(consulta):
-    """🏛️ 7. Library of Congress Catálogo Internacional"""
     actualizar_contador()
     try:
         url = f"https://www.loc.gov/search/?q={consulta}&fo=json&c=100&at=results"
@@ -292,42 +284,33 @@ def buscar_loc(consulta):
 # 🧠 SISTEMA INTELIGENTE: PUNTUAR → ELEGIR MEJOR → RESUMIR
 # ─══════════════════════════════════════════════════════════════─
 def puntuar_respuesta(texto, fuente, base, consulta):
-    """Asigna puntuación FINAL a cada resultado para elegir al GANADOR"""
     puntos = base
     l = len(texto)
-    # Longitud ideal = entre 300 y 800 caracteres
     if 300 <= l <= 800: puntos += 4
     elif 200 <= l < 300: puntos += 2
-    elif l > 800: puntos += 3  # Largo pero bueno
-    else: puntos -= 2  # Muy corto = poco útil
+    elif l > 800: puntos += 3
+    else: puntos -= 2
     
-    # ¿Contiene la palabra clave? = es RELEVANTE
     c_sin = quitar_tildes(consulta).lower()
     t_sin = quitar_tildes(texto).lower()
     if c_sin in t_sin: puntos += 3
     elif any(p in t_sin for p in c_sin.split()): puntos += 1
     
-    # Penaliza texto roto, HTML o caracteres raros
     if re.search(r"<[^>]+>", texto): puntos -= 3
     if texto.count("�") > 0 or texto.count("  ") > 5: puntos -= 2
     
-    return max(puntos, 0)  # Nunca menor a 0
+    return max(puntos, 0)
 
 def resumir_levemente(texto):
-    """Corta el texto de forma NATURAL: en un PUNTO FINAL, ~550 caracteres"""
     texto = re.sub(r"\s+", " ", texto).strip()
     if len(texto) <= 600:
-        return texto  # Ya es tamaño perfecto
+        return texto
     
-    # Cortamos objetivo ~550, luego buscamos el PUNTO FINAL más cercano hacia atrás
     objetivo = 550
-    corte = objetivo
-    # Buscar último '. ' antes del objetivo
     ultimo_punto = texto.rfind(". ", 200, objetivo)
     if ultimo_punto > 200:
-        corte = ultimo_punto + 1  # Incluir el punto
+        corte = ultimo_punto + 1
     else:
-        # Si no hay punto, buscar espacio
         ultimo_espacio = texto.rfind(" ", 200, objetivo)
         corte = ultimo_espacio if ultimo_espacio > 200 else objetivo
     
@@ -337,12 +320,6 @@ def resumir_levemente(texto):
     return resumen
 
 def elegir_mejor_respuesta(todos_los_resultados, consulta):
-    """
-    RECIBE: lista de (texto, fuente, puntaje_base)
-    HACE: puntúa todos → elige GANADOR → resume → agrega extras
-    DEVUELVE: respuesta final lista para mostrar al usuario
-    """
-    # Paso 1: Quitar vacíos y puntuar TODOS
     puntuados = []
     for texto, fuente, base in todos_los_resultados:
         if not texto or len(texto.strip()) < 40:
@@ -351,32 +328,23 @@ def elegir_mejor_respuesta(todos_los_resultados, consulta):
         puntuados.append((pts, fuente, texto))
     
     if not puntuados:
-        return (
-            f"😅 No encontré información clara y fiable sobre '{consulta}' en ninguna de mis fuentes.\n"
-            f"💡 Intenta cambiar las palabras, ser más específico o revisar la escritura."
-        )
+        return f"😅 No encontré información clara y fiable sobre '{consulta}' en ninguna de mis fuentes.\n💡 Intenta cambiar las palabras, ser más específico o revisar la escritura."
     
-    # Paso 2: Ordenar de MAYOR a MENOR puntuación
     puntuados.sort(reverse=True, key=lambda x: x[0])
     pts_ganador, fuente_ganadora, texto_ganador = puntuados[0]
-    
-    # Paso 3: Resumir levemente al GANADOR
     resumen_principal = resumir_levemente(texto_ganador)
     
-    # Paso 4: Construir respuesta FINAL BONITA Y CLARA
     respuesta = f"🤖 METEORY IA — Respuesta sobre: **{consulta.upper()}**\n"
     respuesta += f"📌 Fuente principal elegida: {fuente_ganadora} (puntuación: {pts_ganador}/10)\n"
     respuesta += "─" * 55 + "\n\n"
     respuesta += f"📝 {resumen_principal}\n\n"
     
-    # Paso 5: Si hay otras fuentes buenas (puntuación > 3), agregar como DATOS EXTRA
     extras = [p for p in puntuados[1:] if p[0] >= 3 and p[1] != fuente_ganadora][:2]
     if extras:
         respuesta += "📌 INFORMACIÓN ADICIONAL DE OTRAS FUENTES:\n"
         for pts, fte, txt in extras:
             respuesta += f"\n• 🔹 {fte}:\n  {resumir_levemente(txt)[:250]}\n"
     
-    # Pie
     respuesta += "\n" + ("═" * 55) + "\n"
     respuesta += (
         f"✅ Respuesta seleccionada automáticamente como la más clara y fiable.\n"
@@ -394,7 +362,6 @@ def buscar_informacion(pregunta_original):
     
     reiniciar_contador()
     
-    # ORDEN DE LAS 7 FUENTES (prioridad de mejor a peor para definiciones)
     buscadores = [
         buscar_wikipedia,
         buscar_duckduckgo,
@@ -405,7 +372,6 @@ def buscar_informacion(pregunta_original):
         buscar_loc,
     ]
     
-    # Ejecuta TODOS y recolecta
     resultados = []
     for funcion in buscadores:
         try:
@@ -415,76 +381,122 @@ def buscar_informacion(pregunta_original):
             actualizar_contador()
             continue
     
-    finalizar_contador()  # Borra la línea del contador
-    time.sleep(0.15)      # Pequeña pausa visual
+    finalizar_contador()
+    time.sleep(0.15)
     
-    # El sistema inteligente elige, resume y formatea
     return elegir_mejor_respuesta(resultados, consulta)
 
 # ─══════════════════════════════════════════════════════════════─
-# ⚙️ FLUJO PRINCIPAL DE RESPUESTA (ORDEN ESTRICTO INQUEBRANTABLE)
+# ⚙️ FLUJO PRINCIPAL DE RESPUESTA
 # ─══════════════════════════════════════════════════════════════─
 def obtener_respuesta(mensaje):
     mensaje_clave = mensaje.lower().strip()
     
-    # 0. Vacío
     if not mensaje_clave:
         return "🤔 Por favor escribe una pregunta 😊"
     
     datos = cargar_base()
 
-    # ⚡ PASO 1: BASE DE DATOS PRIMERO (SIEMPRE)
     if mensaje_clave in datos:
         guardada = datos[mensaje_clave]
         if not es_respuesta_mala(guardada):
             return "⚡ Respuesta rápida desde mi base de datos 🧠\n\n" + guardada
-        # Si era mala, continúa a buscar de nuevo
 
-    # 💬 PASO 2: COSAS PROPIAS DE LA IA → NUNCA BUSCA INTERNET
     tipo = es_respuesta_propia(mensaje)
     if tipo == "saludos":
         return random.choice(respuestas_propias["saludos"])
     if tipo in respuestas_propias:
         return respuestas_propias[tipo]
 
-    # 🔍 PASO 3: BUSCA → ELIGE MEJOR → RESUME → GUARDA
     respuesta_final = buscar_informacion(mensaje)
     guardar_en_base(mensaje, respuesta_final)
     return respuesta_final
 
+# ═══════════════════════════════════════════════════
+# 🌐 RUTAS WEB - ARREGLA EL "NOT FOUND" EN RENDER
+# ═══════════════════════════════════════════════════
+@app.route("/")
+def pagina_inicio():
+    return """
+    <html>
+        <body style="font-family: sans-serif; text-align: center; padding: 50px; background: #1a1a2e; color: white;">
+            <h1>🤖 Meteory IA — Versión Beta 24/7 ✅</h1>
+            <h3 style="color:#00ff88">✅ ¡Estoy funcionando correctamente en el servidor!</h3>
+            <p>📡 Conecta esta URL en Google AI Studio:</p>
+            <code style="background:#000; padding:10px; border-radius:8px;">
+                https://meteory-ia-beta.onrender.com/api
+            </code>
+            <p><br>💡 Prueba directa:</p>
+            <a href="/api?pregunta=qué es el sol" style="color:#ffcc00;">
+                /api?pregunta=qué es el sol
+            </a>
+        </body>
+    </html>
+    """
+
+@app.route("/api", methods=["GET", "POST"])
+def api_respuesta():
+    # Acepta tanto GET como POST (compatible con Google AI Studio)
+    if request.method == "POST":
+        datos = request.get_json(silent=True) or {}
+        pregunta = datos.get("pregunta", datos.get("mensaje", datos.get("query", "")))
+    else:
+        pregunta = request.args.get("pregunta", request.args.get("mensaje", request.args.get("query", "")))
+    
+    if not pregunta:
+        return jsonify({"error": "Envía tu pregunta. Ejemplo: /api?pregunta=qué es el sol"}), 400
+    
+    respuesta = obtener_respuesta(pregunta)
+    return jsonify({
+        "pregunta": pregunta,
+        "respuesta": respuesta,
+        "estado": "ok",
+        "servidor": "Meteory IA 24/7"
+    })
+
+# Ruta extra para que UptimeRobot haga ping sin gastar recursos
+@app.route("/ping")
+def ping():
+    return jsonify({"status": "vivo", "respuesta": "✅ Meteory IA activa 24/7"})
+
 # ─══════════════════════════════════════════════════════════════─
-# 🚀 ARRANQUE DEL PROGRAMA
+# 🚀 ARRANQUE FINAL: SERVIDOR EN RENDER / MODO CHAT EN LOCAL
 # ─══════════════════════════════════════════════════════════════─
 if __name__ == "__main__":
-    os.system("clear")
-    print("╔" + "═"*60 + "╗")
-    print("║       🤖   METEORY  IA  —  VERSIÓN  FINAL  100%   🤖       ║")
-    print("╚" + "═"*60 + "╝")
-    iniciar_sistema()
-    print("\n✅ CARACTERÍSTICAS ACTIVAS:")
-    print("   • Todo en ESPAÑOL | Tono normal + emojis 😊")
-    print("   • 1° → Base de datos 🧠 | 2° → Respuestas propias 💬")
-    print("   • 3° → Busca en 7 fuentes 🌐 → ELIGE LA MEJOR ✅")
-    print("   • Respuesta levemente resumida, clara para humanos 📝")
-    print("   • Contador animado (sin mensajes internos) ⏳")
-    print("   • 2 carpetas separadas: código ↔ base_de_datos 📂")
-    print("\n🌐 FUENTES: Wikipedia ES · DuckDuckGo ES · Google Books ·")
-    print("   Gutenberg · HathiTrust · Internet Archive · Library of Congress")
-    print("\n💡 Escribe 'chao', 'adiós' o 'salir' para terminar")
-    print("─"*62)
+    PUERTO = int(os.environ.get("PORT", 10000))
+    
+    # SI ESTAMOS EN RENDER O HAY PORT → ARRANCAR SERVIDOR WEB
+    if MODO_SERVIDOR:
+        print("🚀 Meteory IA arrancando en MODO SERVIDOR 24/7...")
+        print(f"📡 Escuchando en puerto: {PUERTO}")
+        app.run(host="0.0.0.0", port=PUERTO)
+    
+    # SI ESTAMOS EN TU CELULAR → MODO CHAT NORMAL COMO ANTES
+    else:
+        os.system("clear")
+        print("╔" + "═"*60 + "╗")
+        print("║       🤖   METEORY  IA  —  VERSIÓN  FINAL  100%   🤖       ║")
+        print("╚" + "═"*60 + "╝")
+        print("\n✅ CARACTERÍSTICAS ACTIVAS:")
+        print("   • Todo en ESPAÑOL | Tono normal + emojis 😊")
+        print("   • 1° → Base de datos 🧠 | 2° → Respuestas propias 💬")
+        print("   • 3° → Busca en 7 fuentes 🌐 → ELIGE LA MEJOR ✅")
+        print("   • ✅ AHORA TAMBIÉN FUNCIONA COMO SERVIDOR WEB EN RENDER")
+        print("\n💡 Escribe 'chao', 'adiós' o 'salir' para terminar")
+        print("─"*62)
 
-    while True:
-        try:
-            pregunta = input("\n🙋 Tú: ")
-        except (EOFError, KeyboardInterrupt):
-            print("\n\n👋 Saliendo de Meteory IA... ¡Hasta luego!")
-            break
-        
-        if pregunta.lower().strip() in ["salir", "exit", "adios", "adiós", "chao", "chau"]:
-            print("🤖 Meteory: Hasta luego 👋. ¡Vuelve pronto!")
-            break
-        
-        resp = obtener_respuesta(pregunta)
-        print("\n" + "─"*62)
-        print(f"\n{resp}")
-        print("\n" + "═"*62)
+        while True:
+            try:
+                pregunta = input("\n🙋 Tú: ")
+            except (EOFError, KeyboardInterrupt):
+                print("\n\n👋 Saliendo de Meteory IA... ¡Hasta luego!")
+                break
+            
+            if pregunta.lower().strip() in ["salir", "exit", "adios", "adiós", "chao", "chau"]:
+                print("🤖 Meteory: Hasta luego 👋. ¡Vuelve pronto!")
+                break
+            
+            resp = obtener_respuesta(pregunta)
+            print("\n" + "─"*62)
+            print(f"\n{resp}")
+            print("\n" + "═"*62)
